@@ -1,0 +1,6 @@
+{
+  "platforms": ["android"],
+  "android": {
+    "modules": ["io.github.yvictor0.mico.capture.MicoCaptureModule"]
+  }
+}

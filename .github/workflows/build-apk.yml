@@ -1,0 +1,82 @@
+name: Build APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      minify:
+        description: "Reduzir o tamanho (minify + shrink). Desmarque se o APK não abrir."
+        type: boolean
+        default: true
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    env:
+      MINIFY: ${{ github.event.inputs.minify != 'false' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Instalar dependências
+        run: |
+          npm install --legacy-peer-deps
+          npx expo install --fix
+
+      - name: Testes
+        run: npm test
+
+      # 1ª tentativa: com o módulo nativo de captura ("Som do celular").
+      - name: Compilar (com "Som do celular")
+        id: full
+        continue-on-error: true
+        run: |
+          npx expo prebuild --platform android --no-install --clean
+          cd android
+          ./gradlew assembleRelease --no-daemon \
+            -PreactNativeArchitectures=arm64-v8a \
+            -Pandroid.enableMinifyInReleaseBuilds=$MINIFY \
+            -Pandroid.enableShrinkResourcesInReleaseBuilds=$MINIFY
+
+      # Plano B: se o módulo nativo não compilar, gera o APK só-microfone (o app esconde "Som do celular").
+      - name: Compilar sem o módulo de captura (plano B)
+        if: steps.full.outcome == 'failure'
+        run: |
+          echo "### ⚠️ O módulo de captura falhou; este APK é só-microfone. Veja o log do passo anterior." >> "$GITHUB_STEP_SUMMARY"
+          rm -rf modules android
+          npx expo prebuild --platform android --no-install --clean
+          cd android
+          ./gradlew assembleRelease --no-daemon \
+            -PreactNativeArchitectures=arm64-v8a \
+            -Pandroid.enableMinifyInReleaseBuilds=$MINIFY \
+            -Pandroid.enableShrinkResourcesInReleaseBuilds=$MINIFY
+
+      - name: Nomear o APK e mostrar o tamanho
+        run: |
+          APK=$(ls android/app/build/outputs/apk/release/*.apk | head -n1)
+          cp "$APK" mic-o.apk
+          SIZE=$(du -h mic-o.apk | cut -f1)
+          echo "### mic-o.apk: $SIZE (minify=$MINIFY, arm64-v8a, captura=${{ steps.full.outcome }})" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mic-o-apk
+          path: mic-o.apk
+
+      - name: Publicar em Releases (quando a execução vem de uma tag v*)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: mic-o.apk

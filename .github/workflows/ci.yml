@@ -1,0 +1,39 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Testes (sem o repositório desktop, os de integração são pulados)
+        run: node --test test/*.test.js
+
+  # Integração: baixa o repositório do PC e conecta o código do app no receptor REAL.
+  # Só funciona se o Mic.O (desktop) for público; não derruba o CI principal se falhar.
+  cross-desktop:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: yVictor0/Mic.O
+          path: desktop
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Interop com o PC
+        env:
+          MICO_DESKTOP_DIR: ${{ github.workspace }}/desktop
+        run: node --test test/interop.test.js
